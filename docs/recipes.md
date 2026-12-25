@@ -45,7 +45,7 @@ For longer builds where you want progress reports, use `terminal_open` instead o
 
 Goal: build a custom OS kernel, boot it under QEMU, drive its serial console to verify boot, run a self-test, and on failure use bindiff to localize the regression against a known-good build.
 
-This is the headline use case. Three MCP servers compose, each handling one layer:
+Three servers share the work:
 
 - **termpilot** drives the host build pipeline (`make`, `cargo build`, gdb attached to QEMU's gdbserver, host-side test runners).
 - **[`qemu-mcp-server`](https://github.com/Abdalla-Eldoumani/qemu-mcp-server)** drives the VM lifecycle and its serial console. It already ships its own console-driving tools, so termpilot doesn't attach to the QEMU console for the standard flow.
@@ -54,7 +54,7 @@ This is the headline use case. Three MCP servers compose, each handling one laye
 **Setup.** Install the three servers:
 
 ```bash
-npm install -g termpilot
+npm install -g termpilot-mcp
 npm install -g qemu-mcp-server
 git clone https://github.com/Abdalla-Eldoumani/bindiff-mcp && cd bindiff-mcp && npm install && npm run build
 ```
@@ -65,7 +65,7 @@ Configure all three in `claude_desktop_config.json`:
 {
   "mcpServers": {
     "termpilot": {
-      "command": "termpilot",
+      "command": "termpilot-mcp",
       "env": {
         "TERMPILOT_WORKSPACE_ROOT": "/Users/you/projects/my-os",
         "TERMPILOT_POLICY": "warn",
@@ -74,27 +74,27 @@ Configure all three in `claude_desktop_config.json`:
     },
     "qemu": {
       "command": "npx",
-      "args": ["-y", "qemu-mcp-server"]
+      "args": ["-y", "qemu-mcp-server"],
+      "env": { "VM_FILES_DIR": "/Users/you/projects/my-os" }
     },
     "bindiff": {
       "command": "node",
-      "args": ["/Users/you/projects/bindiff-mcp/dist/index.js"],
-      "env": { "BINDIFF_TOOLCHAIN_PREFIX": "" }
+      "args": ["/Users/you/projects/bindiff-mcp/dist/index.js"]
     }
   }
 }
 ```
 
-For ARM64 kernels analyzed on an x86 host, set `BINDIFF_TOOLCHAIN_PREFIX=aarch64-linux-gnu-`. For Windows hosts, qemu-mcp-server runs through WSL only.
+`VM_FILES_DIR` is the folder qemu-mcp-server may open kernels from. For ARM64 kernels on another kind of computer, install `binutils-aarch64-linux-gnu`. On Windows, qemu-mcp-server runs inside WSL.
 
 **Prompt.**
 
-> My OS kernel project is at `/Users/you/projects/my-os`. Do this end to end. First, use termpilot to run `make kernel ARCH=x86_64` and wait for exit. If the build fails, report errors and stop. Otherwise, use qemu-mcp-server to create an x86_64 VM with 256MB memory, kernel `./build/kernel.elf`, kernel args `console=ttyS0`. Wait for `READY` on the console within 30 seconds, then send `selftest` and report the result. If anything goes wrong (build error, no READY, non-zero selftest), use bindiff-mcp to compare `./build/kernel.elf` against `./build/kernel.elf.last-good` with `compare_binaries` first, then `diff_symbols` if size or function counts changed meaningfully. Always destroy the VM when done.
+> My OS kernel project is at `/Users/you/projects/my-os`. Do this end to end. First, use termpilot to run `make kernel ARCH=x86_64` and wait for exit. If the build fails, report errors and stop. Otherwise, use qemu-mcp-server to create an x86_64 VM with 256MB memory, kernel `./build/kernel.elf`, kernel args `console=ttyS0`. Wait for `READY` on the console within 30 seconds, then send `selftest` and report the result. If anything goes wrong (build error, no READY, non-zero selftest), use bindiff-mcp to compare `./build/kernel.elf` against `./build/kernel.elf.last-good` with `compare_binaries`. Always destroy the VM when done.
 
 **What happens (happy path).**
 
 1. `terminal_run` (termpilot): build the kernel on the host, verify exit code 0.
-2. `create_vm` (qemu-mcp-server): `architecture: "x86_64"`, `memory: 256`, `kernel: "./build/kernel.elf"`, `kernel_args: "console=ttyS0"`.
+2. `create_vm` (qemu-mcp-server): `arch: "x86_64"`, `memoryMB: 256`, `kernel: "./build/kernel.elf"`, `kernelArgs: "console=ttyS0"`.
 3. `wait_for_console_output` (qemu-mcp-server): match `READY` within 30s.
 4. `send_console_input` (qemu-mcp-server): `selftest\n`.
 5. `read_console` (qemu-mcp-server): read the result.
@@ -104,12 +104,9 @@ For ARM64 kernels analyzed on an x86 host, set `BINDIFF_TOOLCHAIN_PREFIX=aarch64
 
 If READY doesn't appear or selftest fails:
 
-1. `compare_binaries` (bindiff-mcp) for the high-level diff (size, function counts).
-2. `diff_symbols` (bindiff-mcp) with `symbol_type: "function"` to localize.
-3. `disassemble_function` (bindiff-mcp) on suspicious symbols for instruction-level investigation.
-4. Agent correlates with recent commits and reports.
-
-**Why each server earns its place.** qemu-mcp-server already has `send_console_input`, `wait_for_console_output`, and `read_console`, it drives the VM console itself. bindiff-mcp wraps GNU binutils with structured outputs the agent can reason over. termpilot covers the host side: kernel builds, host test runners, gdb attached to QEMU's gdbserver via `gdb-multiarch -ex 'target remote :1234'`, screenshots of TUI tools, and any other CLI step that isn't inside the VM. Each server's tools map cleanly onto the part of the workflow it owns.
+1. `compare_binaries` (bindiff-mcp) to name the functions whose code changed.
+2. `disassemble_function` (bindiff-mcp) on those, in both builds.
+3. Agent compares them with recent commits and reports.
 
 If you want termpilot to drive the QEMU console directly (for richer features: line refs, regex predicates, idle detection, PNG screenshots), wire `terminal_open` to a `socat` against the QEMU console socket. That's an advanced setup; the standard path uses qemu-mcp-server's own console tools.
 
