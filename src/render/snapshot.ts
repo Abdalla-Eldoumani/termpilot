@@ -3,6 +3,7 @@ import { stringify } from "yaml";
 
 import type { Session } from "../pty/session.js";
 import type { Cursor, ExitInfo, Line, RgbTriple, Snapshot, StyleRun } from "../types.js";
+import { testAll } from "../util/regex.js";
 
 export interface SnapshotOptions {
   includeStyles?: boolean | undefined;
@@ -13,38 +14,57 @@ export interface SnapshotOptions {
 
 const DEFAULT_MAX_LINES = 200;
 
+// All of a reply ends up in front of a model, so wide rows can't add up without end.
+const MAX_CHARACTERS = 100_000;
+
 export function buildSnapshot(session: Session, options: SnapshotOptions): Snapshot {
   const buffer = session.buffer.active;
-  const totalLines = buffer.length;
   const maxLines = options.maxLines ?? DEFAULT_MAX_LINES;
-
-  const promptPattern = compilePromptRegex(session.promptRegex ?? options.defaultPromptRegex);
-
   const newLines = session.linesSinceMark;
-  const sinceLast = options.sinceLast === true;
-  const startLine = sinceLast
-    ? Math.max(0, totalLines - newLines)
-    : Math.max(0, totalLines - maxLines);
+  const cursorLine = buffer.baseY + buffer.cursorY;
+  const textAt = (row: number) => buffer.getLine(row)?.translateToString(true) ?? "";
+  const beforeCursor =
+    buffer.getLine(cursorLine)?.translateToString(false, 0, buffer.cursorX) ?? "";
+
+  // The bottom of the screen is empty until something has been there.
+  let lastLine = buffer.length - 1;
+  while (lastLine >= 0 && textAt(lastLine) === "") lastLine--;
+
+  const wantedFrom = options.sinceLast ? session.firstChangedRow : 0;
+  let startLine = lastLine + 1;
+  let characters = 0;
+  while (startLine > wantedFrom && lastLine + 1 - startLine < maxLines) {
+    characters += textAt(startLine - 1).length;
+    if (characters > MAX_CHARACTERS) break;
+    startLine--;
+  }
+
+  const texts: string[] = [];
+  for (let i = startLine; i <= lastLine; i++) texts.push(textAt(i));
+
+  const pattern = session.promptRegex ?? options.defaultPromptRegex;
+  const [atPrompt, atTrimmedPrompt, ...prompts] = testAll(pattern, undefined, [
+    beforeCursor,
+    beforeCursor.trimEnd(),
+    ...texts,
+  ]);
 
   const lines: Line[] = [];
   const promptRefs: string[] = [];
-
-  for (let i = startLine; i < totalLines; i++) {
-    const xtermLine = buffer.getLine(i);
-    if (!xtermLine) continue;
-    const text = xtermLine.translateToString(true);
-    const ref = `l${i - startLine + 1}`;
-    const line: Line = { ref, text };
-    if (promptPattern.test(text)) {
+  texts.forEach((text, i) => {
+    const row = startLine + i;
+    const line: Line = { ref: `l${row + 1}`, text };
+    if (prompts[i]) {
       line.prompt = true;
-      promptRefs.push(ref);
+      promptRefs.push(line.ref);
     }
-    if (options.includeStyles) {
+    const xtermLine = buffer.getLine(row);
+    if (options.includeStyles && xtermLine) {
       const styles = extractStyleRuns(xtermLine, session.cols);
       if (styles.length > 0) line.styles = styles;
     }
     lines.push(line);
-  }
+  });
 
   const cursor: Cursor = {
     row: buffer.cursorY,
@@ -74,6 +94,8 @@ export function buildSnapshot(session: Session, options: SnapshotOptions): Snaps
     },
     exit,
     cursor,
+    atPrompt: atPrompt === true || atTrimmedPrompt === true,
+    rowsLeftOut: Math.max(0, startLine - wantedFrom),
     buffer: lines,
     prompts: promptRefs,
     sinceLast: {
@@ -81,16 +103,6 @@ export function buildSnapshot(session: Session, options: SnapshotOptions): Snaps
       lastInputAt: session.lastInputAt,
     },
   };
-}
-
-function compilePromptRegex(source: string): RegExp {
-  try {
-    return new RegExp(source);
-  } catch {
-    // Fall back to the default prompt regex when the user supplies a malformed
-    // pattern. The default catches POSIX shells.
-    return /[$%>#]\s*$/;
-  }
 }
 
 interface CellState {
@@ -220,6 +232,7 @@ interface WireSnapshot {
   };
   exit: ExitInfo | null;
   cursor: Cursor;
+  rows_left_out: number;
   buffer: WireLine[];
   prompts: string[];
   since_last: {
@@ -243,6 +256,7 @@ function snapshotToWire(snapshot: Snapshot): WireSnapshot {
     },
     exit: snapshot.exit,
     cursor: snapshot.cursor,
+    rows_left_out: snapshot.rowsLeftOut,
     buffer: snapshot.buffer.map((line) => {
       const wire: WireLine = { ref: line.ref, text: line.text };
       if (line.prompt) wire.prompt = true;
