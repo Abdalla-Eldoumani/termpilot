@@ -20,6 +20,7 @@ export interface ExitInfo {
 export interface SessionState {
   lastInputAt: string | null;
   lastDataAt: string | null;
+  hasAnswered: boolean;
   exit: ExitInfo | null;
 }
 
@@ -58,6 +59,8 @@ export interface Snapshot {
   session: SessionMeta;
   exit: ExitInfo | null;
   cursor: Cursor;
+  atPrompt: boolean;
+  rowsLeftOut: number;
   buffer: Line[];
   prompts: string[];
   sinceLast: SinceLast;
