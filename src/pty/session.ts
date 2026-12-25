@@ -1,7 +1,8 @@
 // @xterm/headless ships a webpack-bundled CJS module whose named exports
 // Node's ESM lexer can't see. Default import + destructure works at runtime;
 // the type alias below recovers the class type.
-import { closeSync, constants, openSync } from "node:fs";
+import { closeSync, constants, openSync, readSync } from "node:fs";
+import type { Socket } from "node:net";
 import type { IMarker } from "@xterm/headless";
 import xtermPkg from "@xterm/headless";
 import { type IPty, spawn } from "node-pty";
@@ -91,6 +92,7 @@ export class Session {
     // output still waiting. One more open handle lets it finish.
     this.tty = (this.ptyProcess as { ptsName?: string }).ptsName;
     const hold = this.tty ? openSync(this.tty, constants.O_RDWR | constants.O_NOCTTY) : null;
+    if (hold !== null) readRestBeforeClosing(this.ptyProcess);
 
     this.ptyProcess.onData((data) => {
       this.bytesEmitted += data.length;
@@ -227,6 +229,27 @@ export class Session {
     });
     return { newBytes, newLines };
   }
+}
+
+// node-pty closes the terminal 200 ms after the program ends, whether or not all of the output has
+// been read. On a busy computer that's too soon, so what's left is read right before.
+function readRestBeforeClosing(ptyProcess: IPty): void {
+  const { _socket: socket, fd } = ptyProcess as unknown as { _socket: Socket; fd: number };
+  const destroy = socket.destroy.bind(socket);
+  socket.destroy = (error) => {
+    const chunk = Buffer.alloc(65_536);
+    // Nothing there can also mean that the kernel hasn't passed it on yet, so ask three times.
+    for (let empty = 0; empty < 3; ) {
+      try {
+        socket.push(Buffer.from(chunk.subarray(0, readSync(fd, chunk))));
+        empty = 0;
+      } catch {
+        empty++;
+        Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 5);
+      }
+    }
+    return destroy(error);
+  };
 }
 
 function countNewlines(data: string): number {
