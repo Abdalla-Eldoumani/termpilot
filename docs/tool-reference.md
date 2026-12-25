@@ -22,12 +22,12 @@ Spawn a new terminal session.
 
 | Field | Required | Default | Notes |
 |---|---|---|---|
-| `command` | yes |, | The executable. Resolved against PATH unless absolute. Subject to policy. |
+| `command` | yes | none | The program only, found on the PATH unless you give a whole path. Subject to policy. |
 | `args` | no | `[]` | Argv. Each element is passed verbatim. |
-| `cwd` | no | `TERMPILOT_WORKSPACE_ROOT` | Must resolve under the workspace root. |
-| `env` | no | `{}` | Merged on top of the inherited env allowlist. |
-| `cols` | no | `80` | Terminal width in columns. |
-| `rows` | no | `24` | Terminal height in rows. |
+| `cwd` | no | `TERMPILOT_WORKSPACE_ROOT` | Must be inside the workspace root. A relative one counts from there. |
+| `env` | no | `{}` | Merged on top of the inherited env allowlist. In allowlist mode it can only set names from that list, and never `PATH`. |
+| `cols` | no | `80` | Terminal width in columns, up to 500. |
+| `rows` | no | `24` | Terminal height in rows, up to 200. |
 | `name` | no | random `s_xxxxxx` | Optional friendly id. Must be unique. |
 
 **Returns:** YAML snapshot of the new session, including `session.id` to use in subsequent calls.
@@ -51,10 +51,10 @@ Capture the current screen state.
 
 | Field | Required | Default | Notes |
 |---|---|---|---|
-| `session_id` | yes |, | The id from `terminal_open` or `terminal_list`. |
+| `session_id` | yes | none | The id from `terminal_open` or `terminal_list`. |
 | `include_styles` | no | `false` | When true, include color/bold runs per line. Costs tokens. |
-| `max_lines` | no | `200` | Truncate buffer to the last N lines. |
-| `since_last` | no | `false` | When true, return only lines added since the last snapshot of this session. |
+| `max_lines` | no | `200` | Return the last N rows, up to 5000. `rows_left_out` says how many came before them. |
+| `since_last` | no | `false` | When true, start at the first row that changed since the last snapshot of this session. |
 
 **Returns:** YAML matching this shape:
 
@@ -71,6 +71,7 @@ session:
   started_at: "2026-05-03T10:30:00Z"
 exit: null
 cursor: { row: 5, col: 4, visible: true }
+rows_left_out: 0
 buffer:
   - { ref: l1, text: "Python 3.13.0 (main, ...) on darwin" }
   - { ref: l2, text: "Type \"help\", ... for more information." }
@@ -82,7 +83,7 @@ prompts: [l6]
 since_last: { new_lines: 3, last_input_at: "2026-05-03T10:30:01Z" }
 ```
 
-Line refs (`l1`, `l2`, ...) are stable within a snapshot. They invalidate when the buffer scrolls or is cleared. Use them in test assertions; don't store them across sessions.
+Line refs (`l1`, `l2`, ...) count from the start of the history. A row keeps its ref as it scrolls up, until the history is full and the oldest rows are dropped. Use them in test assertions; don't store them across sessions.
 
 ## terminal_type
 
@@ -100,8 +101,8 @@ Send text to a session.
 
 | Field | Required | Default | Notes |
 |---|---|---|---|
-| `session_id` | yes |, | |
-| `text` | yes |, | Literal text to type. No CR appended unless `submit: true`. |
+| `session_id` | yes | none | |
+| `text` | yes | none | Literal text to type. No CR appended unless `submit: true`. |
 | `submit` | no | `false` | When true, append `\r`. Equivalent to pressing Enter at the end. |
 
 **Returns:** brief confirmation. Does not snapshot. Call `terminal_snapshot` after to see the result.
@@ -150,8 +151,8 @@ Block until a predicate becomes true on the session.
 
 | Field | Required | Default | Notes |
 |---|---|---|---|
-| `session_id` | yes |, | |
-| `predicate` | yes |, | One of the predicate shapes below. |
+| `session_id` | yes | none | |
+| `predicate` | yes | none | One of the predicate shapes below. |
 | `timeout_ms` | no | `5000` | Max wait. Throws on timeout. |
 
 **Predicate shapes:**
@@ -166,7 +167,7 @@ Block until a predicate becomes true on the session.
 { "type": "all_of", "predicates": [ ... ] }
 ```
 
-`idle` matches when no new bytes have arrived for the given duration. `prompt` matches the next time the bottom non-empty line looks like a shell prompt (configurable per session via the `prompt_regex` env or runtime override).
+`idle` matches when something has been printed and nothing more has arrived for the given duration. `text` and `regex` also match the command line you just typed, so wait for something only the output has. `prompt` matches when the cursor sits at something that looks like a prompt and was printed after the last input (set `prompt_regex` in `terminal_open` for a program with an unusual one).
 
 **Returns:** YAML snapshot at the moment the predicate fired.
 
@@ -189,7 +190,7 @@ Render the current buffer to PNG.
 
 | Field | Required | Default | Notes |
 |---|---|---|---|
-| `session_id` | yes |, | |
+| `session_id` | yes | none | |
 | `font_size` | no | `14` | Pixels. |
 | `font_family` | no | `Menlo, Consolas, monospace` | First-available wins. |
 | `theme` | no | `dark` | `dark` or `light`. |
@@ -217,10 +218,11 @@ Convenience: open + type + wait_for + close in one call.
 
 | Field | Required | Default | Notes |
 |---|---|---|---|
-| `command`, `args`, `cwd`, `env`, `cols`, `rows` |, | (same as `terminal_open`) | |
+| `command`, `args`, `cwd`, `env`, `cols`, `rows` | none | (same as `terminal_open`) | |
 | `input` | no | `null` | If non-null, typed (with submit) before waiting. |
 | `wait_for` | no | `{type: "exit"}` | Predicate to wait on. Default: process exit. |
 | `timeout_ms` | no | `60000` | |
+| `max_lines` | no | `200` | As in `terminal_snapshot`. |
 
 **Returns:** YAML snapshot at the wait_for moment, with the session already closed.
 
@@ -241,7 +243,7 @@ Terminate a session.
 
 | Field | Required | Default | Notes |
 |---|---|---|---|
-| `session_id` | yes |, | |
+| `session_id` | yes | none | |
 | `signal` | no | `SIGTERM` | One of `SIGTERM`, `SIGKILL`, `SIGINT`, `SIGHUP`. |
 
 If the process doesn't exit within 2 seconds of `SIGTERM`, termpilot escalates to `SIGKILL`.
