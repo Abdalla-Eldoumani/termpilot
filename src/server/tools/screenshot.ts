@@ -6,13 +6,13 @@ import {
   screenshotUnavailableReason,
 } from "../../render/screenshot.js";
 import type { Tool, ToolDeps } from "../registry.js";
-import { getSessionOrThrow, imageResponse, jsonSchemaFor } from "./helpers.js";
+import { getSessionOrThrow, imageResponse, jsonSchemaFor, SessionId } from "./helpers.js";
 
 const InputSchema = z.object({
-  session_id: z.string(),
-  font_size: z.number().int().positive().optional(),
-  font_family: z.string().optional(),
-  theme: z.enum(["dark", "light"]).optional(),
+  session_id: SessionId,
+  font_size: z.number().int().min(6).max(48).optional().describe("In pixels (6-48, default 14)"),
+  font_family: z.string().max(200).optional().describe("A monospace font on this computer"),
+  theme: z.enum(["dark", "light"]).optional().describe("Default dark"),
 });
 
 export function makeScreenshotTool(deps: ToolDeps): Tool {
@@ -20,6 +20,7 @@ export function makeScreenshotTool(deps: ToolDeps): Tool {
     name: "terminal_screenshot",
     description:
       "Render the current screen state as a PNG. Use this for TUI verification (vim, htop, ncurses installers, lazygit) where visual layout matters more than text. Returns image content the client can pass back as vision context.",
+    annotations: { readOnlyHint: true },
     inputSchema: jsonSchemaFor(InputSchema),
     handler: async (input) => {
       const parsed = InputSchema.parse(input);
