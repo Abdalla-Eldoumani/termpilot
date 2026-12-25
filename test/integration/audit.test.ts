@@ -1,4 +1,4 @@
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -94,6 +94,11 @@ describe("audit log", () => {
       expect((allowed?.duration_ms ?? -1) >= 0).toBe(true);
     },
   );
+
+  it.skipIf(isWindows)("keeps the file from other users", async () => {
+    await flushAudit();
+    expect(statSync(auditPath).mode & 0o777).toBe(0o600);
+  });
 
   it("emits well-formed JSONL with all documented fields", async () => {
     tools = setupTools({ TERMPILOT_POLICY: "warn" });
