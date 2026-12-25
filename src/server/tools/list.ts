@@ -24,6 +24,7 @@ export function makeListTool(deps: ToolDeps): Tool {
     name: "terminal_list",
     description:
       "List active and recently-exited sessions. Returns a YAML array of session metadata (no buffer contents). Use this to discover existing session ids.",
+    annotations: { readOnlyHint: true },
     inputSchema: jsonSchemaFor(InputSchema),
     handler: async (input) => {
       InputSchema.parse(input);
