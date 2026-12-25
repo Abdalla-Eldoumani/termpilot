@@ -27,9 +27,8 @@ interface DangerousPattern {
   reason: string;
 }
 
-// Documented per pattern. Catches honest mistakes and casual injection.
-// Determined adversaries can encode payloads to evade it; docs/security.md
-// covers that limit.
+// These catch mistakes. A command that's been disguised on purpose gets past
+// them, and SECURITY.md says so.
 const DANGEROUS_PATTERNS: DangerousPattern[] = [
   // rm -rf, rm -fr, rm -Rf, rm -fR. Single combined-flag form.
   {
