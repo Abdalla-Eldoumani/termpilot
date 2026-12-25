@@ -2,6 +2,36 @@
 
 All notable changes to termpilot are documented here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project follows semantic versioning.
 
+## [0.1.0-alpha.1]
+
+### Fixed
+
+- The last lines of a program's output went missing in about one run in four or five.
+- `terminal_wait_for` with `prompt` came back at once, on the prompt that was already there. It now wants the cursor at a prompt that came after the last input. `idle` no longer counts a program that hasn't printed anything.
+- `since_last` returned empty rows. It starts at the first row that changed, and a row keeps its ref while it's in the history.
+- Snapshots and screenshots use the new size after `terminal_resize`.
+- Programs that have finished no longer count against `TERMPILOT_MAX_SESSIONS`.
+- `termpilot-mcp --version` prints the version and stops.
+- The tool list is valid JSON Schema 2020-12, which some clients insist on.
+- `grep -rn reboot kernel` is no longer refused as a power-off.
+
+### Security
+
+- Closing a session, or the client going away, ends everything that was started in it, background jobs included.
+- `/usr/bin/sudo` and `bash -c "sudo ..."` are refused like `sudo`.
+- In allowlist mode the whole command has to be on the list, and a call can't set `PATH` or other variables that change what runs.
+- A relative `cwd` counts from the workspace root, and the session starts in the folder that was checked.
+- Patterns from the client stop after two seconds. One bad pattern could hang the server.
+- Sizes, timeouts, text and pictures have upper limits.
+- The audit log is readable by you only.
+
+### Added
+
+- `rows_left_out` in every snapshot, and `max_lines` for `terminal_run`.
+- Every parameter has a description, and each tool says whether it only reads.
+- `termpilot-mcp` as a command, next to `termpilot`.
+- `scripts/reliability.mjs`, which counts how often the awkward cases come back right.
+
 ## [0.1.0-alpha.0] - 2026-05-04
 
 The first public alpha. Stdio-only MCP server with the ten core tools, default-conservative security posture, and platform coverage for Linux, macOS, and Windows on Node 20 and 22.
@@ -19,7 +49,7 @@ The first public alpha. Stdio-only MCP server with the ten core tools, default-c
   - `terminal_wait_for`: block until a predicate matches (`text`, `regex`, `prompt`, `idle`, `exit`, `any_of`, `all_of`). Returns the snapshot at fire time; throws on timeout with the snapshot in the error.
   - `terminal_screenshot`: render the current buffer to PNG. Themes `dark` and `light`, optional `font_size` and `font_family`. Honors 256-color and truecolor cells plus bold/italic/underline/inverse.
   - `terminal_run`: open + optional input + wait + close in one call. Default predicate is `exit`, default timeout 60 seconds.
-- Security posture, documented in `SECURITY.md` and `docs/security.md`.
+- Security posture, documented in `SECURITY.md`.
   - Policy modes: `unrestricted`, `warn` (default), `denylist`, `allowlist`.
   - Workspace containment via realpath comparison (symlink-resistant).
   - Privileged-command refusal on `sudo`, `doas`, `su`, `pkexec`, `runuser`, even in `unrestricted` mode unless `TERMPILOT_ALLOW_PRIVILEGED=true`.
@@ -28,7 +58,7 @@ The first public alpha. Stdio-only MCP server with the ten core tools, default-c
   - Environment allowlist: only `PATH`, `HOME`, `USER`, `LANG`, `LC_ALL`, `TERM`, `SHELL` inherit by default; user-provided env always overrides.
   - Append-only JSONL audit log when `TERMPILOT_AUDIT_LOG` is set; one entry per refused attempt and one entry per session exit with `exit_code` and `duration_ms`.
 - Cross-platform support: macOS (arm64, x64), Linux (x64, arm64), Windows (ConPTY).
-- Public docs: `README.md`, `SECURITY.md`, `CONTRIBUTING.md`, plus `docs/getting-started.md`, `docs/tool-reference.md`, `docs/security.md`, `docs/recipes.md`, `docs/architecture.md`, `docs/faq.md`.
+- Public docs: `README.md`, `SECURITY.md`, `CONTRIBUTING.md` and the pages in `docs/`.
 - CI matrix on GitHub Actions: Linux, macOS, Windows by Node 20 and 22.
 - Release workflow that publishes to npm with `--provenance` on tag push.
 
@@ -40,5 +70,5 @@ The first public alpha. Stdio-only MCP server with the ten core tools, default-c
 - No daemon mode; one MCP client owns one termpilot process.
 - Snapshot cursor visibility always reports `true`; runtime visibility detection deferred.
 
-[0.1.0-alpha.0]: https://github.com/your-username/termpilot/releases/tag/v0.1.0-alpha.0
-[Unreleased]: https://github.com/your-username/termpilot/compare/v0.1.0-alpha.0...HEAD
+[0.1.0-alpha.1]: https://github.com/Abdalla-Eldoumani/termpilot/compare/v0.1.0-alpha.0...v0.1.0-alpha.1
+[0.1.0-alpha.0]: https://github.com/Abdalla-Eldoumani/termpilot/releases/tag/v0.1.0-alpha.0
