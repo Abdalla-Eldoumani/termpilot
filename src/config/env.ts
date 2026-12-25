@@ -33,7 +33,7 @@ const BoolSchema = z.string().transform((value, ctx) => {
   if (TRUTHY.has(lower)) return true;
   if (FALSY.has(lower)) return false;
   ctx.addIssue({
-    code: z.ZodIssueCode.custom,
+    code: "custom",
     message: `expected one of true/false/1/0/yes/no, got ${JSON.stringify(value)}`,
   });
   return z.NEVER;
@@ -43,7 +43,7 @@ const PositiveIntSchema = z.string().transform((value, ctx) => {
   const trimmed = value.trim();
   if (!/^\d+$/.test(trimmed)) {
     ctx.addIssue({
-      code: z.ZodIssueCode.custom,
+      code: "custom",
       message: `expected a positive integer, got ${JSON.stringify(value)}`,
     });
     return z.NEVER;
@@ -51,7 +51,7 @@ const PositiveIntSchema = z.string().transform((value, ctx) => {
   const n = Number(trimmed);
   if (!Number.isSafeInteger(n) || n <= 0) {
     ctx.addIssue({
-      code: z.ZodIssueCode.custom,
+      code: "custom",
       message: `expected a positive integer, got ${JSON.stringify(value)}`,
     });
     return z.NEVER;
@@ -62,15 +62,15 @@ const PositiveIntSchema = z.string().transform((value, ctx) => {
 const RawConfigSchema = z.object({
   TERMPILOT_WORKSPACE_ROOT: z.string().optional(),
   TERMPILOT_POLICY: z.enum(POLICY_MODES).default("warn"),
-  TERMPILOT_ALLOWED_COMMANDS: ListSchema.default(""),
-  TERMPILOT_DENIED_COMMANDS: ListSchema.default(""),
-  TERMPILOT_MAX_SESSIONS: PositiveIntSchema.default(String(DEFAULT_MAX_SESSIONS)),
-  TERMPILOT_MAX_OUTPUT_BYTES: PositiveIntSchema.default(String(DEFAULT_MAX_OUTPUT_BYTES)),
-  TERMPILOT_SESSION_TIMEOUT_MS: PositiveIntSchema.default(String(DEFAULT_SESSION_TIMEOUT_MS)),
+  TERMPILOT_ALLOWED_COMMANDS: ListSchema.prefault(""),
+  TERMPILOT_DENIED_COMMANDS: ListSchema.prefault(""),
+  TERMPILOT_MAX_SESSIONS: PositiveIntSchema.prefault(String(DEFAULT_MAX_SESSIONS)),
+  TERMPILOT_MAX_OUTPUT_BYTES: PositiveIntSchema.prefault(String(DEFAULT_MAX_OUTPUT_BYTES)),
+  TERMPILOT_SESSION_TIMEOUT_MS: PositiveIntSchema.prefault(String(DEFAULT_SESSION_TIMEOUT_MS)),
   TERMPILOT_AUDIT_LOG: z.string().optional(),
   TERMPILOT_LOG_LEVEL: z.enum(LOG_LEVELS).default("warn"),
-  TERMPILOT_ALLOW_PRIVILEGED: BoolSchema.default("false"),
-  TERMPILOT_ENV_ALLOWLIST: ListSchema.default(DEFAULT_ENV_ALLOWLIST),
+  TERMPILOT_ALLOW_PRIVILEGED: BoolSchema.prefault("false"),
+  TERMPILOT_ENV_ALLOWLIST: ListSchema.prefault(DEFAULT_ENV_ALLOWLIST),
   TERMPILOT_DEFAULT_PROMPT_REGEX: z.string().default(DEFAULT_PROMPT_REGEX),
 });
 
