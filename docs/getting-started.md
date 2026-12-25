@@ -15,23 +15,17 @@ This page gets termpilot running and connected to your MCP client. By the end, y
 ## Install
 
 ```bash
-npm install -g termpilot-mcp
+npx -y github:Abdalla-Eldoumani/termpilot --version
 ```
 
-Verify the install:
-
-```bash
-termpilot-mcp --version
-```
-
-The first run takes a few seconds because Node compiles the native modules.
+The first time, npm builds it from the repo and compiles the native modules, which takes under a minute. Do that by hand once, because a client may give up on a server that takes that long to start. After that it starts in about a second.
 
 ## Configure your MCP client
 
 ### Claude Code
 
 ```bash
-claude mcp add termpilot -- termpilot-mcp
+claude mcp add termpilot -- npx -y github:Abdalla-Eldoumani/termpilot
 ```
 
 That adds termpilot to the project-local config. Use `--scope user` to make it available everywhere.
@@ -43,7 +37,7 @@ claude mcp add termpilot \
   -e TERMPILOT_WORKSPACE_ROOT=/Users/you/projects/myapp \
   -e TERMPILOT_POLICY=warn \
   -e TERMPILOT_AUDIT_LOG=/tmp/termpilot-audit.jsonl \
-  -- termpilot
+  -- npx -y github:Abdalla-Eldoumani/termpilot
 ```
 
 ### Claude Desktop
@@ -59,7 +53,8 @@ Add:
 {
   "mcpServers": {
     "termpilot": {
-      "command": "termpilot-mcp",
+      "command": "npx",
+      "args": ["-y", "github:Abdalla-Eldoumani/termpilot"],
       "env": {
         "TERMPILOT_WORKSPACE_ROOT": "/Users/you/projects",
         "TERMPILOT_POLICY": "warn"
@@ -73,12 +68,12 @@ Restart Claude Desktop.
 
 ### Cursor
 
-Settings → MCP → Add new MCP Server. Name: `termpilot`. Command: `termpilot`. Add env vars in the UI.
+Settings → MCP → Add new MCP Server. Name: `termpilot`. Command: `npx -y github:Abdalla-Eldoumani/termpilot`. Add env vars in the UI.
 
 ### VS Code (Copilot or extension that supports MCP)
 
 ```bash
-code --add-mcp '{"name":"termpilot","command":"termpilot-mcp"}'
+code --add-mcp '{"name":"termpilot","command":"npx","args":["-y","github:Abdalla-Eldoumani/termpilot"]}'
 ```
 
 ### Generic MCP client
@@ -89,7 +84,8 @@ Use the standard config:
 {
   "mcpServers": {
     "termpilot": {
-      "command": "termpilot-mcp"
+      "command": "npx",
+      "args": ["-y", "github:Abdalla-Eldoumani/termpilot"]
     }
   }
 }
