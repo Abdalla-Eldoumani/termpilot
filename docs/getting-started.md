@@ -21,7 +21,7 @@ npm install -g termpilot-mcp
 Verify the install:
 
 ```bash
-termpilot --version
+termpilot-mcp --version
 ```
 
 The first run takes a few seconds because Node compiles the native modules.
@@ -31,7 +31,7 @@ The first run takes a few seconds because Node compiles the native modules.
 ### Claude Code
 
 ```bash
-claude mcp add termpilot termpilot
+claude mcp add termpilot -- termpilot-mcp
 ```
 
 That adds termpilot to the project-local config. Use `--scope user` to make it available everywhere.
@@ -59,7 +59,7 @@ Add:
 {
   "mcpServers": {
     "termpilot": {
-      "command": "termpilot",
+      "command": "termpilot-mcp",
       "env": {
         "TERMPILOT_WORKSPACE_ROOT": "/Users/you/projects",
         "TERMPILOT_POLICY": "warn"
@@ -78,7 +78,7 @@ Settings → MCP → Add new MCP Server. Name: `termpilot`. Command: `termpilot`
 ### VS Code (Copilot or extension that supports MCP)
 
 ```bash
-code --add-mcp '{"name":"termpilot","command":"termpilot"}'
+code --add-mcp '{"name":"termpilot","command":"termpilot-mcp"}'
 ```
 
 ### Generic MCP client
@@ -89,7 +89,7 @@ Use the standard config:
 {
   "mcpServers": {
     "termpilot": {
-      "command": "termpilot"
+      "command": "termpilot-mcp"
     }
   }
 }
@@ -114,7 +114,7 @@ The agent should call `terminal_open` with `python3 -i`, then `terminal_type` to
 All configuration is via environment variables. See the table in the [main README](../README.md#configuration) for the full list. The two most useful for getting started:
 
 - `TERMPILOT_WORKSPACE_ROOT`: confine all sessions to a single project directory. Defaults to the directory where `termpilot` is launched.
-- `TERMPILOT_POLICY`: `warn` (default) detects dangerous patterns and refuses obvious bad ones, `allowlist` only permits commands you list, `denylist` blocks commands you list, `unrestricted` does no filtering. See [security.md](security.md).
+- `TERMPILOT_POLICY`: `warn` (default) detects dangerous patterns and refuses obvious bad ones, `allowlist` only permits commands you list, `denylist` blocks commands you list, `unrestricted` does no filtering. See [../SECURITY.md](../SECURITY.md).
 
 ## Troubleshooting
 
