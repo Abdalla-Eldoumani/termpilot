@@ -5,6 +5,7 @@ import * as logger from "../util/logger.js";
 
 const DEFAULT_FONT_SIZE = 14;
 const DEFAULT_FONT_FAMILY = "Menlo, Consolas, monospace";
+const MAX_PIXELS = 16_000_000;
 
 export type Theme = "dark" | "light";
 
@@ -67,7 +68,12 @@ export function renderScreenshot(session: Session, opts: ScreenshotOptions = {})
   const totalLines = buffer.length;
   const startLine = Math.max(0, totalLines - rows);
 
-  const canvas = createCanvas(cols * cellWidth, rows * cellHeight);
+  const width = cols * cellWidth;
+  const height = rows * cellHeight;
+  if (width * height > MAX_PIXELS) {
+    throw new Error(`a ${width}x${height} picture is too big; use a smaller font_size or terminal`);
+  }
+  const canvas = createCanvas(width, height);
   const ctx = canvas.getContext("2d");
 
   ctx.fillStyle = theme.background;
