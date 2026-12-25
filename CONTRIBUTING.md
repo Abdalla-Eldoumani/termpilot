@@ -7,7 +7,7 @@ Thanks for your interest. termpilot is a small project with a focused scope, so 
 1. **For non-trivial changes, open an issue first.** A short discussion saves both of us time. Trivial means: typos, broken links, comment fixes, single-line bug fixes with an obvious regression test. Everything else benefits from a paragraph of "here's what I want to do and why."
 2. **Run the test suite.** `npm test` should pass on your machine. If it doesn't, mention that in the PR.
 3. **Run the type checker.** `npm run check` must be clean.
-4. **Match the voice.** termpilot's docs and code comments are written in plain prose. No marketing words, no "delightful" or "seamless" or "unleash," no em dashes, no AI-tell phrases. Read a few existing files before contributing your first one.
+4. **Match the voice.** termpilot's docs and code comments are written in plain prose. Read a few existing files before contributing your first one.
 
 ## Commit discipline
 
@@ -51,7 +51,6 @@ Documentation is part of the change, not a follow-up.
 - Changes that broaden the threat surface without an opt-in flag (e.g., adding a network listener, relaxing a default policy).
 - New tools that duplicate something the agent can already do by composing existing tools.
 - Dependencies added without a clear reason. Every `npm install` increases the supply-chain attack surface.
-- AI-generated PRs that haven't been reviewed by a human author. Use AI to draft; ship with intent.
 - Style-only refactors of code you didn't otherwise touch.
 
 ## What gets fast-tracked
