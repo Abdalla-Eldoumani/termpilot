@@ -240,16 +240,26 @@ function readRestBeforeClosing(ptyProcess: IPty): void {
     const chunk = Buffer.alloc(65_536);
     // Nothing there can also mean that the kernel hasn't passed it on yet, so ask three times.
     for (let empty = 0; empty < 3; ) {
-      try {
-        socket.push(Buffer.from(chunk.subarray(0, readSync(fd, chunk))));
+      const size = readNow(fd, chunk);
+      if (size > 0) {
+        socket.push(Buffer.from(chunk.subarray(0, size)));
         empty = 0;
-      } catch {
+      } else {
         empty++;
         Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 5);
       }
     }
     return destroy(error);
   };
+}
+
+// A terminal nobody holds open is an error on Linux and a read of nothing on a Mac.
+function readNow(fd: number, chunk: Buffer): number {
+  try {
+    return readSync(fd, chunk);
+  } catch {
+    return 0;
+  }
 }
 
 function countNewlines(data: string): number {
