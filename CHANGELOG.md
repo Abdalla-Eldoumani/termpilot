@@ -6,7 +6,7 @@ All notable changes to termpilot are documented here. The format follows [Keep a
 
 ### Fixed
 
-- The last lines of a program's output went missing in about one run in four or five.
+- The last lines of a program's output could go missing. With a few thousand lines of it, they usually did.
 - `terminal_wait_for` with `prompt` came back at once, on the prompt that was already there. It now wants the cursor at a prompt that came after the last input. `idle` no longer counts a program that hasn't printed anything.
 - `since_last` returned empty rows. It starts at the first row that changed, and a row keeps its ref while it's in the history.
 - Snapshots and screenshots use the new size after `terminal_resize`.
