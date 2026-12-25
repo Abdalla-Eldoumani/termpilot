@@ -19,6 +19,8 @@ function makeSnapshot(overrides: Partial<Snapshot> = {}): Snapshot {
     },
     exit: null,
     cursor: { row: 0, col: 0, visible: true },
+    atPrompt: false,
+    rowsLeftOut: 0,
     buffer,
     prompts: [],
     sinceLast: { newLines: 0, lastInputAt: null },
@@ -30,6 +32,7 @@ function makeState(overrides: Partial<SessionState> = {}): SessionState {
   return {
     lastInputAt: null,
     lastDataAt: null,
+    hasAnswered: true,
     exit: null,
     ...overrides,
   };
@@ -76,6 +79,12 @@ describe("evaluate", () => {
       expect(evaluate(snapshot, predicate, makeState(), NOW)).toBe(true);
     });
 
+    it("gives up on a pattern that would never finish", () => {
+      const snapshot = makeSnapshot({ buffer: [{ ref: "l1", text: `${"a".repeat(60)}!` }] });
+      const predicate: Predicate = { type: "regex", pattern: "^(a+)+$" };
+      expect(() => evaluate(snapshot, predicate, makeState(), NOW)).toThrow(/takes too long/);
+    });
+
     it("throws on invalid pattern", () => {
       const predicate: Predicate = { type: "regex", pattern: "(unclosed" };
       expect(() => evaluate(makeSnapshot(), predicate, makeState(), NOW)).toThrow(/invalid regex/);
@@ -83,37 +92,33 @@ describe("evaluate", () => {
   });
 
   describe("prompt predicate", () => {
-    it("returns false when no prompts on the snapshot", () => {
-      expect(evaluate(makeSnapshot(), { type: "prompt" }, makeState(), NOW)).toBe(false);
+    const LONG_AGO = "2026-05-04T09:59:59Z";
+
+    it("returns false when the cursor isn't at a prompt, whatever else is on screen", () => {
+      const snapshot = makeSnapshot({ prompts: ["l1"] });
+      expect(evaluate(snapshot, { type: "prompt" }, makeState({ lastDataAt: LONG_AGO }), NOW)).toBe(
+        false,
+      );
     });
 
-    it("returns true when prompts exist and no input has been sent yet", () => {
-      const snapshot = makeSnapshot({ prompts: ["l1"] });
-      expect(evaluate(snapshot, { type: "prompt" }, makeState(), NOW)).toBe(true);
+    it("returns true at a prompt that has been still for a moment", () => {
+      const snapshot = makeSnapshot({ atPrompt: true });
+      const still = makeState({ lastDataAt: LONG_AGO });
+      expect(evaluate(snapshot, { type: "prompt" }, still, NOW)).toBe(true);
+      const moving = makeState({ lastDataAt: "2026-05-04T09:59:59.990Z" });
+      expect(evaluate(snapshot, { type: "prompt" }, moving, NOW)).toBe(false);
     });
 
-    it("returns false when data has not arrived since the last input", () => {
-      const snapshot = makeSnapshot({ prompts: ["l1"] });
-      const state = makeState({
-        lastInputAt: "2026-05-04T10:00:01Z",
-        lastDataAt: "2026-05-04T10:00:00Z",
-      });
+    it("returns false when nothing was printed since the last input", () => {
+      const snapshot = makeSnapshot({ atPrompt: true });
+      const state = makeState({ lastDataAt: LONG_AGO, hasAnswered: false });
       expect(evaluate(snapshot, { type: "prompt" }, state, NOW)).toBe(false);
-    });
-
-    it("returns true when data arrived after the last input", () => {
-      const snapshot = makeSnapshot({ prompts: ["l1"] });
-      const state = makeState({
-        lastInputAt: "2026-05-04T10:00:00Z",
-        lastDataAt: "2026-05-04T10:00:01Z",
-      });
-      expect(evaluate(snapshot, { type: "prompt" }, state, NOW)).toBe(true);
     });
   });
 
   describe("idle predicate", () => {
-    it("returns true when no data has ever arrived", () => {
-      expect(evaluate(makeSnapshot(), { type: "idle", ms: 500 }, makeState(), NOW)).toBe(true);
+    it("returns false when no data has ever arrived", () => {
+      expect(evaluate(makeSnapshot(), { type: "idle", ms: 500 }, makeState(), NOW)).toBe(false);
     });
 
     it("returns true when data is older than ms", () => {
