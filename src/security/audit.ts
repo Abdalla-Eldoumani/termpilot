@@ -18,7 +18,7 @@ export function configureAudit(path: string | undefined): void {
   if (!target) return;
 
   try {
-    const opened = createWriteStream(target, { flags: "a", encoding: "utf8" });
+    const opened = createWriteStream(target, { flags: "a", encoding: "utf8", mode: 0o600 });
     opened.on("error", (err) => {
       logger.warn("audit log write failed", { path: target, message: err.message });
     });
