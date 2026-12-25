@@ -73,4 +73,16 @@ describe("the tool list", () => {
       }
     }
   });
+
+  it("puts a limit on every number", async () => {
+    for (const tool of tools) {
+      const { properties = {} } = tool.inputSchema as { properties?: object };
+      for (const [name, field] of Object.entries(properties)) {
+        if (field.type !== "integer") continue;
+        expect(field.maximum, `${tool.name}.${name}`).toBeLessThanOrEqual(3_600_000);
+      }
+    }
+    const wide = setupTools().open.handler({ command: "sh", cols: 1_000_000 });
+    await expect(wide).rejects.toThrow("cols");
+  });
 });
