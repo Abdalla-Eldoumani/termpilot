@@ -1,18 +1,22 @@
 import { z } from "zod";
 
 import type { Tool, ToolDeps } from "../registry.js";
-import { jsonSchemaFor, snapshotYaml, textResponse } from "./helpers.js";
+import { jsonSchemaFor, SessionId, snapshotYaml, textResponse } from "./helpers.js";
 
 const InputSchema = z.object({
-  session_id: z.string(),
-  signal: z.enum(["SIGTERM", "SIGKILL", "SIGINT", "SIGHUP"]).optional(),
+  session_id: SessionId,
+  signal: z
+    .enum(["SIGTERM", "SIGKILL", "SIGINT", "SIGHUP"])
+    .optional()
+    .describe("Signal to send first (default SIGTERM)"),
 });
 
 export function makeCloseTool(deps: ToolDeps): Tool {
   return {
     name: "terminal_close",
     description:
-      "Terminate a session. Sends SIGTERM by default and escalates to SIGKILL after two seconds if the process is still alive. Returns the final snapshot with exit info.",
+      "Terminate a session. Sends SIGTERM by default and escalates to SIGKILL after two seconds if the process is still alive. Whatever else is running in that terminal ends too. Returns the final snapshot with exit info.",
+    annotations: { destructiveHint: true },
     inputSchema: jsonSchemaFor(InputSchema),
     handler: async (input) => {
       const parsed = InputSchema.parse(input);
