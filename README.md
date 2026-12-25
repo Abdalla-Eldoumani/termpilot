@@ -1,119 +1,93 @@
 # termpilot
 
-A Model Context Protocol server that drives terminal sessions the way Playwright drives browsers.
+termpilot gives an AI assistant a terminal. It can start a program, type into it, wait for something to appear, and read the screen the way you'd see it, as text or as a picture. It keeps up with programs that redraw the whole screen, like `less`, or the Snake game I wrote in ARM assembly.
 
-Open a session, type, press keys, snapshot the screen, wait for predicates, screenshot. Built for AI agents that need to test CLIs, debug REPLs, run build pipelines, drive interactive debuggers, and verify operating systems under emulation.
+![The menu of a Snake game in a terminal, with a big green title, seven coloured modes and a table of high scores.](docs/snake.png)
 
-```
-$ npm install -g termpilot-mcp
-$ claude mcp add termpilot termpilot
-```
-
-## Why this exists
-
-The MCP ecosystem has plenty of terminal servers that ship PTY primitives, `spawn`, `write`, `read`, `kill`. They give your agent raw scrollback bytes back and ask it to parse ANSI by hand. That works, but it pushes structure-building onto the model and makes deterministic test sequences hard to write.
-
-termpilot lifts the abstraction one level. Snapshots come back as structured data with stable line refs. `wait_for` accepts predicates, not polling loops. Screenshots render the buffer to PNG when colors and alignment matter. The tool surface mirrors Playwright's: same conceptual model, applied to terminals instead of browsers.
-
-If you've used Playwright MCP, the mental model transfers directly:
-
-| Playwright | termpilot |
-|---|---|
-| `browser_navigate` | `terminal_open` |
-| `browser_snapshot` | `terminal_snapshot` |
-| `browser_type` | `terminal_type` |
-| `browser_press_key` | `terminal_press` |
-| `browser_wait_for` | `terminal_wait_for` |
-| `browser_screenshot` | `terminal_screenshot` |
-| `browser_close` | `terminal_close` |
-
-## What you can do with it
-
-- Drive a Python or Node REPL: type expressions, read structured results back, build up state across turns.
-- Run a build and detect failures with `wait_for(regex: "error\\[E\\d+\\]")` instead of grepping stdout.
-- Step through a `gdb` session: set breakpoints, continue, snapshot register dumps as text the agent can reason about.
-- Boot a kernel under QEMU and verify the boot sequence with `wait_for(text: "login:")` plus a screenshot of the framebuffer.
-- Run an autograder against student submissions and capture per-test snapshots.
-- Smoke test a CLI tool across versions and diff the structured output.
-
-For OS work specifically, termpilot composes cleanly with [`qemu-mcp-server`](https://github.com/Abdalla-Eldoumani/qemu-mcp-server) (VM lifecycle and console driving) and [`bindiff-mcp`](https://github.com/Abdalla-Eldoumani/bindiff-mcp) (ELF analysis and build comparison). termpilot drives the host-side build pipeline, qemu-mcp drives the guest VM, bindiff diagnoses regressions at the binary level. Recipe in [docs/recipes.md](docs/recipes.md).
+That's what `terminal_screenshot` gives back for the game's menu.
 
 ## Install
 
-Requirements: Node.js 20 or newer. A C++ toolchain (Xcode CLI tools on macOS, `build-essential` + `python3` on Linux, Visual Studio Build Tools on Windows) is needed at install time because [`node-pty`](https://github.com/microsoft/node-pty) builds a native module.
+The package is called `termpilot-mcp`. The name `termpilot` on npm belongs to somebody else's program, so mind the `-mcp`.
 
 ```bash
 npm install -g termpilot-mcp
 ```
 
-Add it to Claude Code:
+You need Node 20 or newer. On Linux, npm also has to compile [node-pty](https://github.com/microsoft/node-pty), which takes `build-essential` and `python3`.
 
-```bash
-claude mcp add termpilot termpilot
-```
-
-Or to Claude Desktop, add to `claude_desktop_config.json`:
+Then add it to your MCP client. Claude Desktop and Cursor take this in their config file.
 
 ```json
 {
   "mcpServers": {
     "termpilot": {
-      "command": "termpilot"
+      "command": "termpilot-mcp",
+      "env": { "TERMPILOT_WORKSPACE_ROOT": "/path/to/your/project" }
     }
   }
 }
 ```
 
-For Cursor, VS Code, and other clients, see [docs/getting-started.md](docs/getting-started.md).
+In Claude Code it's `claude mcp add termpilot -- termpilot-mcp`, and it uses the folder you're in. [Getting started](docs/getting-started.md) covers the other clients.
 
-## Configuration
+Try asking for something small first.
 
-termpilot reads configuration from environment variables. Sensible defaults apply if you set nothing.
+> Use termpilot to start `python3 -i`, work out 2**100 in it, and tell me what the screen says.
+
+## Does it get the screen right?
+
+It didn't always. The last lines of a program's output used to go missing, and waiting for a prompt often came back on the prompt that was already there. So there's a script that tries the awkward cases 40 times each. `npm run reliability` runs it from a clone in a few minutes. These are the counts it printed on a busy two-core Linux machine, for this version and for the one before it.
+
+```
+                                             now        0.1.0-alpha.0
+the last line of a 152-line report           40 of 40   40 of 40
+the last of 3,000 lines                      39 of 40    0 of 40
+a prompt wait sent right after sleep 1       40 of 40    0 of 40
+the same, with a line ending in > above it   40 of 40    1 of 40
+the size after a resize                      40 of 40    0 of 40
+```
+
+The one it missed is a last line that got lost because the machine was too busy to read it in time.
+
+## How it works
+
+Every session is a real terminal (a pty) with [xterm.js](https://github.com/xtermjs/xterm.js) reading what the program prints, the same code that draws the terminal in VS Code. A snapshot is the text on that screen, with a name like `l12` for each row. The name stays with the row as it scrolls up.
+
+The [tool reference](docs/tool-reference.md) goes through the ten tools. The ones to know are `terminal_run` for a command that ends by itself, and `terminal_open`, `terminal_type`, `terminal_wait_for` and `terminal_snapshot` for one you talk to. [Recipes](docs/recipes.md) has a Python session, a build, gdb and a kernel under QEMU, and the [FAQ](docs/faq.md) has the rest.
+
+## What it can touch on your machine
+
+It runs programs as you. Anything it starts can read and change your files and use your network, exactly like a command you type yourself.
+
+It checks the command that starts a session, and refuses the obvious disasters, like `rm -rf` or `sudo`. It doesn't see what gets typed into a shell after that. Text on the screen can also try to talk your assistant into something, so read what your client asks you to approve, and use a container or a virtual machine for anything you don't trust.
+
+Sessions end with everything in them when they're closed or when the server stops. [SECURITY.md](SECURITY.md) has the settings that make it stricter, and how to report a problem.
+
+## What it doesn't do yet
+
+- This version hasn't been run on a Mac. node-pty's helper program comes without permission to run there, so the server sets it at startup.
+- It can't limit how much memory or CPU a program uses.
+- It doesn't record sessions.
+- One client gets one server. Two assistants can't share a session.
+
+## Settings
+
+All of them are environment variables, and all are optional.
 
 | Variable | Default | What it does |
 |---|---|---|
-| `TERMPILOT_WORKSPACE_ROOT` | `process.cwd()` | All sessions must `cwd` within this directory. Path traversal is blocked. |
-| `TERMPILOT_POLICY` | `warn` | One of `unrestricted`, `warn`, `allowlist`, `denylist`. See security docs. |
+| `TERMPILOT_WORKSPACE_ROOT` | `process.cwd()` | Sessions have to start inside this folder. |
+| `TERMPILOT_POLICY` | `warn` | One of `unrestricted`, `warn`, `allowlist`, `denylist`. [SECURITY.md](SECURITY.md) says what they do. |
 | `TERMPILOT_ALLOWED_COMMANDS` | (empty) | Comma-separated allowlist. Only used when `TERMPILOT_POLICY=allowlist`. |
-| `TERMPILOT_DENIED_COMMANDS` | (built-in dangerous list) | Comma-separated denylist. Used when `TERMPILOT_POLICY=denylist` or `warn`. |
-| `TERMPILOT_MAX_SESSIONS` | `16` | Hard cap on concurrent sessions. |
-| `TERMPILOT_MAX_OUTPUT_BYTES` | `1048576` (1 MiB) | Per-session scrollback limit. Older bytes drop. |
-| `TERMPILOT_SESSION_TIMEOUT_MS` | `1800000` (30 min) | Idle sessions auto-close after this. |
-| `TERMPILOT_AUDIT_LOG` | (disabled) | Path to an append-only JSONL audit log. |
+| `TERMPILOT_DENIED_COMMANDS` | (empty) | Comma-separated commands to refuse. Only used when `TERMPILOT_POLICY=denylist`, on top of the built-in patterns. |
+| `TERMPILOT_MAX_SESSIONS` | `16` | How many sessions can run together. |
+| `TERMPILOT_MAX_OUTPUT_BYTES` | `1048576` (1 MiB) | How much history each session keeps, roughly. The oldest rows go first. |
+| `TERMPILOT_SESSION_TIMEOUT_MS` | `1800000` (30 min) | A session closes when nothing was typed into it for this long. One you never typed into stays open. |
+| `TERMPILOT_AUDIT_LOG` | (disabled) | Write every command to this file, one JSON object per line. |
 | `TERMPILOT_LOG_LEVEL` | `warn` | One of `debug`, `info`, `warn`, `error`. Logs go to stderr only. |
-| `TERMPILOT_ALLOW_PRIVILEGED` | `false` | When false, refuses commands starting with `sudo`, `doas`, `su`, `pkexec`, `runuser`. |
-| `TERMPILOT_ENV_ALLOWLIST` | `PATH,HOME,USER,LANG,LC_ALL,TERM,SHELL` | Which host env vars get inherited by spawned sessions. |
+| `TERMPILOT_ALLOW_PRIVILEGED` | `false` | Set it to `true` to allow `sudo`, `doas`, `su`, `pkexec` and `runuser`. |
+| `TERMPILOT_ENV_ALLOWLIST` | `PATH,HOME,USER,LANG,LC_ALL,TERM,SHELL` | Which of your environment variables a session gets. |
+| `TERMPILOT_DEFAULT_PROMPT_REGEX` | `[$%>#]\s*$` | What counts as a prompt when a session doesn't say. |
 
-Full details and security trade-offs in [docs/security.md](docs/security.md).
-
-## Security model
-
-termpilot runs commands on your machine on behalf of an LLM. That's intrinsically dangerous, and the project takes the threat seriously.
-
-- **Default policy is `warn`**: dangerous-pattern detection runs on every command, and obviously bad inputs (`rm -rf /`, fork bombs, `dd if=/dev/zero of=/dev/sd*`) are refused outright.
-- **Workspace restriction**: every spawn must `cwd` within `TERMPILOT_WORKSPACE_ROOT`. Path traversal attempts fail.
-- **No automatic privilege escalation**: `sudo`, `doas`, `su`, `pkexec`, and `runuser` are blocked unless `TERMPILOT_ALLOW_PRIVILEGED=true`.
-- **Resource caps**: concurrent sessions, scrollback bytes, idle timeout, all bounded by config.
-- **Audit log**: optional append-only JSONL log of every command, args, cwd, exit code, duration.
-- **Stdio only**: no network listener in v0.1, so the server isn't exposed to anything off the local machine.
-
-For untrusted input handling and prompt-injection resistance, run termpilot inside an isolated VM (QEMU MCP composes well for this) or a container. Recipes in [docs/security.md](docs/security.md).
-
-To report a vulnerability, see [SECURITY.md](SECURITY.md).
-
-## Documentation
-
-- [Getting started](docs/getting-started.md), install, client setup, first session
-- [Tool reference](docs/tool-reference.md), every tool, every parameter, every return shape
-- [Security model](docs/security.md), threat model, sandboxing, audit log
-- [Recipes](docs/recipes.md), REPLs, build verification, OS testing, debugger sessions
-- [Architecture](docs/architecture.md), how it works under the hood
-- [FAQ](docs/faq.md)
-
-## Contributing
-
-See [CONTRIBUTING.md](CONTRIBUTING.md). The short version: open an issue first for non-trivial changes, run `npm test` before submitting, follow the existing voice in docs (plain prose, no AI tells, no marketing words).
-
-## License
-
-MIT. See [LICENSE](LICENSE).
+MIT licensed.
