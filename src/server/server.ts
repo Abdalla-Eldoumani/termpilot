@@ -22,6 +22,7 @@ export function createServer(opts: ServerOptions): Server {
     tools: tools.map((tool) => ({
       name: tool.name,
       description: tool.description,
+      annotations: tool.annotations,
       inputSchema: tool.inputSchema,
     })),
   }));
