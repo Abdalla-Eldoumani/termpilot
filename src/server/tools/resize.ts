@@ -1,12 +1,18 @@
 import { z } from "zod";
 
 import type { Tool, ToolDeps } from "../registry.js";
-import { getSessionOrThrow, jsonSchemaFor, snapshotYaml, textResponse } from "./helpers.js";
+import {
+  getSessionOrThrow,
+  jsonSchemaFor,
+  SessionId,
+  SizeFields,
+  snapshotYaml,
+  textResponse,
+} from "./helpers.js";
 
 const InputSchema = z.object({
-  session_id: z.string(),
-  cols: z.number().int().positive(),
-  rows: z.number().int().positive(),
+  session_id: SessionId,
+  ...SizeFields,
 });
 
 export function makeResizeTool(deps: ToolDeps): Tool {
