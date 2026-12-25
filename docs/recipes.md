@@ -51,11 +51,10 @@ Three servers share the work:
 - **[`qemu-mcp-server`](https://github.com/Abdalla-Eldoumani/qemu-mcp-server)** drives the VM lifecycle and its serial console. It already ships its own console-driving tools, so termpilot doesn't attach to the QEMU console for the standard flow.
 - **[`bindiff-mcp`](https://github.com/Abdalla-Eldoumani/bindiff-mcp)** diagnoses regressions at the binary level.
 
-**Setup.** Install the three servers:
+**Setup.** qemu-mcp-server installs itself the first time it starts. The other two:
 
 ```bash
-npm install -g termpilot-mcp
-npm install -g qemu-mcp-server
+npx -y github:Abdalla-Eldoumani/termpilot --version
 git clone https://github.com/Abdalla-Eldoumani/bindiff-mcp && cd bindiff-mcp && npm install && npm run build
 ```
 
@@ -65,7 +64,8 @@ Configure all three in `claude_desktop_config.json`:
 {
   "mcpServers": {
     "termpilot": {
-      "command": "termpilot-mcp",
+      "command": "npx",
+      "args": ["-y", "github:Abdalla-Eldoumani/termpilot"],
       "env": {
         "TERMPILOT_WORKSPACE_ROOT": "/Users/you/projects/my-os",
         "TERMPILOT_POLICY": "warn",
@@ -74,7 +74,7 @@ Configure all three in `claude_desktop_config.json`:
     },
     "qemu": {
       "command": "npx",
-      "args": ["-y", "qemu-mcp-server"],
+      "args": ["-y", "github:Abdalla-Eldoumani/qemu-mcp-server"],
       "env": { "VM_FILES_DIR": "/Users/you/projects/my-os" }
     },
     "bindiff": {
