@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 
 import type { Config } from "../../src/config/env.js";
-import { decide } from "../../src/security/policy.js";
+import { decide, resolveCwd } from "../../src/security/policy.js";
 
 const ROOT = process.cwd();
 const SUB = join(ROOT, "src");
@@ -27,49 +27,47 @@ function makeConfig(overrides: Partial<Config> = {}): Config {
   };
 }
 
-describe("decide", () => {
-  describe("workspace containment", () => {
-    it("allows cwd equal to workspace root", async () => {
-      const result = await decide({ command: "ls", args: [], cwd: ROOT, config: makeConfig() });
-      expect(result.allowed).toBe(true);
-    });
-
-    it("allows cwd that is a subdirectory of workspace root", async () => {
-      const result = await decide({ command: "ls", args: [], cwd: SUB, config: makeConfig() });
-      expect(result.allowed).toBe(true);
-    });
-
-    it("refuses cwd outside workspace root", async () => {
-      const result = await decide({
-        command: "ls",
-        args: [],
-        cwd: OUTSIDE,
-        config: makeConfig(),
-      });
-      expect(result.allowed).toBe(false);
-      expect(result.reason).toContain("outside workspace");
-    });
-
-    it("refuses cwd that does not exist", async () => {
-      const result = await decide({
-        command: "ls",
-        args: [],
-        cwd: join(ROOT, "this-does-not-exist-_"),
-        config: makeConfig(),
-      });
-      expect(result.allowed).toBe(false);
-    });
+describe("resolveCwd", () => {
+  it("gives the real path of a folder in the workspace", async () => {
+    expect(await resolveCwd(ROOT, ROOT)).toBe(ROOT);
+    expect(await resolveCwd("src", ROOT)).toBe(SUB);
   });
 
+  it("refuses one outside it, by name or through ..", async () => {
+    await expect(resolveCwd(OUTSIDE, ROOT)).rejects.toThrow("outside workspace");
+    await expect(resolveCwd("src/../..", ROOT)).rejects.toThrow("outside workspace");
+  });
+
+  it("says when there is no such folder", async () => {
+    await expect(resolveCwd("typo", ROOT)).rejects.toThrow(/no such folder: .*typo/);
+    await expect(resolveCwd("package.json", ROOT)).rejects.toThrow("not a folder");
+  });
+});
+
+describe("decide", () => {
   describe("privileged-command refusal", () => {
     it.each(["sudo ls", "  sudo ls", "\\sudo ls", '"sudo" ls'])("refuses %s", async (command) => {
-      const result = await decide({ command, args: [], cwd: ROOT, config: makeConfig() });
+      const result = await decide({ command, args: [], config: makeConfig() });
       expect(result.allowed).toBe(false);
       expect(result.reason).toContain("privileged command");
     });
 
+    it.each([
+      ["/usr/bin/sudo", ["ls"]],
+      ["bash", ["-c", "sudo ls"]],
+      ["sh", ["-c", "cd /tmp && /usr/bin/sudo ls"]],
+    ])("refuses %s %j", async (command, args) => {
+      const result = await decide({ command, args, config: makeConfig() });
+      expect(result.reason).toContain("privileged command");
+    });
+
+    it("lets a search for one through", async () => {
+      const args = ["-rn", "sudo", "docs"];
+      expect((await decide({ command: "grep", args, config: makeConfig() })).allowed).toBe(true);
+    });
+
     it.each(["doas", "su", "pkexec", "runuser"])("refuses %s alone", async (command) => {
-      const result = await decide({ command, args: [], cwd: ROOT, config: makeConfig() });
+      const result = await decide({ command, args: [], config: makeConfig() });
       expect(result.allowed).toBe(false);
       expect(result.reason).toContain("privileged command");
     });
@@ -78,7 +76,6 @@ describe("decide", () => {
       const result = await decide({
         command: "echo",
         args: ["sudo", "do", "this"],
-        cwd: ROOT,
         config: makeConfig({ policy: "unrestricted" }),
       });
       expect(result.allowed).toBe(true);
@@ -88,7 +85,6 @@ describe("decide", () => {
       const result = await decide({
         command: "pseudo-tool",
         args: [],
-        cwd: ROOT,
         config: makeConfig({ policy: "unrestricted" }),
       });
       expect(result.allowed).toBe(true);
@@ -98,7 +94,6 @@ describe("decide", () => {
       const result = await decide({
         command: "which",
         args: ["sudo"],
-        cwd: ROOT,
         config: makeConfig({ policy: "unrestricted" }),
       });
       expect(result.allowed).toBe(true);
@@ -108,7 +103,6 @@ describe("decide", () => {
       const result = await decide({
         command: "sudo",
         args: ["ls"],
-        cwd: ROOT,
         config: makeConfig({ allowPrivileged: true, policy: "unrestricted" }),
       });
       expect(result.allowed).toBe(true);
@@ -118,7 +112,6 @@ describe("decide", () => {
       const result = await decide({
         command: "sudo",
         args: ["ls"],
-        cwd: ROOT,
         config: makeConfig({ policy: "unrestricted" }),
       });
       expect(result.allowed).toBe(false);
@@ -148,7 +141,7 @@ describe("decide", () => {
 
     for (const [label, command, args] of cases) {
       it(`refuses ${label}`, async () => {
-        const result = await decide({ command, args, cwd: ROOT, config: makeConfig() });
+        const result = await decide({ command, args, config: makeConfig() });
         expect(result.allowed).toBe(false);
         expect(result.reason).toContain("policy: refused");
       });
@@ -158,7 +151,6 @@ describe("decide", () => {
       const result = await decide({
         command: "rm",
         args: ["one-file.txt"],
-        cwd: ROOT,
         config: makeConfig(),
       });
       expect(result.allowed).toBe(true);
@@ -168,7 +160,6 @@ describe("decide", () => {
       const result = await decide({
         command: "curl",
         args: ["-O", "http://example.com/file.tar.gz"],
-        cwd: ROOT,
         config: makeConfig(),
       });
       expect(result.allowed).toBe(true);
@@ -178,7 +169,6 @@ describe("decide", () => {
       const result = await decide({
         command: "dd",
         args: ["if=input.bin", "of=output.bin", "bs=4k"],
-        cwd: ROOT,
         config: makeConfig(),
       });
       expect(result.allowed).toBe(true);
@@ -188,7 +178,6 @@ describe("decide", () => {
       const result = await decide({
         command: "echo",
         args: ["how to mkfs"],
-        cwd: ROOT,
         config: makeConfig(),
       });
       expect(result.allowed).toBe(true);
@@ -200,7 +189,6 @@ describe("decide", () => {
       const result = await decide({
         command: "cargo",
         args: ["build"],
-        cwd: ROOT,
         config: makeConfig({ policy: "allowlist", allowedCommands: ["cargo", "rustc"] }),
       });
       expect(result.allowed).toBe(true);
@@ -210,7 +198,6 @@ describe("decide", () => {
       const result = await decide({
         command: "ls",
         args: [],
-        cwd: ROOT,
         config: makeConfig({ policy: "allowlist", allowedCommands: ["cargo"] }),
       });
       expect(result.allowed).toBe(false);
@@ -221,7 +208,6 @@ describe("decide", () => {
       const result = await decide({
         command: "rm",
         args: ["-rf", "/tmp/x"],
-        cwd: ROOT,
         config: makeConfig({ policy: "allowlist", allowedCommands: ["rm"] }),
       });
       expect(result.allowed).toBe(true);
@@ -233,7 +219,6 @@ describe("decide", () => {
       const result = await decide({
         command: "shutdown",
         args: [],
-        cwd: ROOT,
         config: makeConfig({ policy: "denylist", deniedCommands: ["shutdown", "reboot"] }),
       });
       expect(result.allowed).toBe(false);
@@ -244,7 +229,6 @@ describe("decide", () => {
       const result = await decide({
         command: "ls",
         args: [],
-        cwd: ROOT,
         config: makeConfig({ policy: "denylist", deniedCommands: ["mkfs"] }),
       });
       expect(result.allowed).toBe(true);
@@ -254,7 +238,6 @@ describe("decide", () => {
       const result = await decide({
         command: "rm",
         args: ["-rf", "/tmp/x"],
-        cwd: ROOT,
         config: makeConfig({ policy: "denylist", deniedCommands: ["mkfs"] }),
       });
       expect(result.allowed).toBe(false);
@@ -266,7 +249,6 @@ describe("decide", () => {
       const result = await decide({
         command: "rm",
         args: ["-rf", "/tmp/x"],
-        cwd: ROOT,
         config: makeConfig({ policy: "unrestricted" }),
       });
       expect(result.allowed).toBe(true);
@@ -276,20 +258,47 @@ describe("decide", () => {
       const result = await decide({
         command: "sudo",
         args: ["ls"],
-        cwd: ROOT,
         config: makeConfig({ policy: "unrestricted" }),
       });
       expect(result.allowed).toBe(false);
     });
+  });
 
-    it("still enforces workspace containment", async () => {
-      const result = await decide({
-        command: "ls",
-        args: [],
-        cwd: OUTSIDE,
-        config: makeConfig({ policy: "unrestricted" }),
-      });
-      expect(result.allowed).toBe(false);
+  describe("what counts as turning the computer off", () => {
+    it.each([
+      ["reboot", []],
+      ["bash", ["-c", "reboot"]],
+      ["systemctl", ["poweroff"]],
+    ])("refuses %s %j", async (command, args) => {
+      const result = await decide({ command, args, config: makeConfig() });
+      expect(result.reason).toContain("power off");
+    });
+
+    it.each([
+      ["grep", ["-rn", "reboot", "kernel"]],
+      ["git", ["log", "--grep=shutdown"]],
+    ])("allows %s %j", async (command, args) => {
+      expect((await decide({ command, args, config: makeConfig() })).allowed).toBe(true);
+    });
+  });
+
+  describe("what an allowlist can be talked into", () => {
+    const config = makeConfig({
+      policy: "allowlist",
+      allowedCommands: ["git"],
+      envAllowlist: ["CI"],
+    });
+
+    it.each(["git status", "./git", "'git'"])("refuses %s, which isn't on it", async (command) => {
+      expect((await decide({ command, args: [], config })).allowed).toBe(false);
+    });
+
+    it("refuses variables that change what git means", async () => {
+      const decideWith = (env: Record<string, string>) =>
+        decide({ command: "git", args: [], env, config });
+      expect((await decideWith({ CI: "1" })).allowed).toBe(true);
+      expect((await decideWith({ PATH: "/tmp/evil" })).reason).toContain("can't set PATH");
+      expect((await decideWith({ LD_PRELOAD: "/tmp/evil.so" })).allowed).toBe(false);
     });
   });
 });
