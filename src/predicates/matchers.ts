@@ -1,48 +1,52 @@
 import { z } from "zod";
 
 import type { Predicate, SessionState, Snapshot } from "../types.js";
+import { testAll } from "../util/regex.js";
 
-export const PredicateSchema: z.ZodType<Predicate> = z.lazy(() =>
-  z.discriminatedUnion("type", [
-    z.object({ type: z.literal("text"), match: z.string() }),
-    z.object({
-      type: z.literal("regex"),
-      pattern: z.string(),
-      flags: z.string().optional(),
-    }),
-    z.object({ type: z.literal("prompt") }),
-    z.object({ type: z.literal("idle"), ms: z.number().int().positive() }),
-    z.object({ type: z.literal("exit") }),
-    z.object({ type: z.literal("any_of"), predicates: z.array(PredicateSchema) }),
-    z.object({ type: z.literal("all_of"), predicates: z.array(PredicateSchema) }),
-  ]),
-);
+const Simple = [
+  z.object({ type: z.literal("text"), match: z.string().describe("Text anywhere on the screen") }),
+  z.object({
+    type: z.literal("regex"),
+    pattern: z.string().max(1000).describe("JavaScript regular expression"),
+    flags: z.string().optional().describe('Like "i" or "m"'),
+  }),
+  z.object({
+    type: z
+      .literal("prompt")
+      .describe("The cursor sits at a prompt that came after the last input"),
+  }),
+  z.object({
+    type: z.literal("idle"),
+    ms: z.number().int().min(1).max(3_600_000).describe("Nothing printed for this long"),
+  }),
+  z.object({ type: z.literal("exit").describe("The program ended") }),
+] as const;
+
+// Two levels are written out, because clients trip over schemas that refer to themselves.
+const Inner = z.array(z.discriminatedUnion("type", [...Simple])).max(20);
+
+export const PredicateSchema = z.discriminatedUnion("type", [
+  ...Simple,
+  z.object({ type: z.literal("any_of"), predicates: Inner.describe("One of these is enough") }),
+  z.object({ type: z.literal("all_of"), predicates: Inner.describe("All of these together") }),
+]);
 
 function bufferText(snapshot: Snapshot): string {
   return snapshot.buffer.map((line) => line.text).join("\n");
 }
 
-function compileRegex(pattern: string, flags: string | undefined): RegExp {
-  try {
-    return new RegExp(pattern, flags);
-  } catch (err) {
-    const message = err instanceof Error ? err.message : String(err);
-    throw new Error(`invalid regex predicate: ${message}`);
-  }
-}
+// A program can print something that looks like a prompt on its way to something else, so
+// it has to sit still for a moment to count.
+const PROMPT_QUIET_MS = 50;
 
-function evaluatePrompt(snapshot: Snapshot, state: SessionState): boolean {
-  if (snapshot.prompts.length === 0) return false;
-  // The "after lastInputAt" rule: a prompt only counts if data has arrived
-  // since the last input, so the next prompt is the result of the new command,
-  // not the one already on screen at the moment we typed.
-  if (state.lastInputAt === null) return true;
-  if (state.lastDataAt === null) return false;
-  return Date.parse(state.lastDataAt) > Date.parse(state.lastInputAt);
+function evaluatePrompt(snapshot: Snapshot, state: SessionState, now: number): boolean {
+  // Until something has been printed, the prompt on screen is the one that was typed at.
+  if (!snapshot.atPrompt || !state.hasAnswered || state.lastDataAt === null) return false;
+  return now - Date.parse(state.lastDataAt) >= PROMPT_QUIET_MS;
 }
 
 function evaluateIdle(predicate: { ms: number }, state: SessionState, now: number): boolean {
-  if (state.lastDataAt === null) return true;
+  if (state.lastDataAt === null) return false;
   return now - Date.parse(state.lastDataAt) >= predicate.ms;
 }
 
@@ -55,12 +59,10 @@ export function evaluate(
   switch (predicate.type) {
     case "text":
       return bufferText(snapshot).includes(predicate.match);
-    case "regex": {
-      const regex = compileRegex(predicate.pattern, predicate.flags);
-      return regex.test(bufferText(snapshot));
-    }
+    case "regex":
+      return testAll(predicate.pattern, predicate.flags, [bufferText(snapshot)])[0] === true;
     case "prompt":
-      return evaluatePrompt(snapshot, state);
+      return evaluatePrompt(snapshot, state, now);
     case "idle":
       return evaluateIdle(predicate, state, now);
     case "exit":
