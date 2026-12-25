@@ -1,7 +1,10 @@
+import { execFile } from "node:child_process";
+import { promisify } from "node:util";
+
 import type { Config } from "../config/env.js";
 import { auditLog } from "../security/audit.js";
 import { checkSessionCap } from "../security/limits.js";
-import { decide } from "../security/policy.js";
+import { decide, resolveCwd } from "../security/policy.js";
 import * as logger from "../util/logger.js";
 import { Session } from "./session.js";
 
@@ -20,6 +23,34 @@ const DEFAULT_COLS = 80;
 const DEFAULT_ROWS = 24;
 const IDLE_CHECK_MS = 60_000;
 const KILL_ESCALATION_MS = 2_000;
+const LEFTOVER_GRACE_MS = 500;
+
+// Every process on a terminal. A shell's background jobs outlive the shell, so they have to be
+// looked up while it's still there.
+async function processesOn(tty: string | undefined): Promise<number[]> {
+  if (tty === undefined) return [];
+  try {
+    const { stdout } = await promisify(execFile)("ps", [
+      "-t",
+      tty.replace("/dev/", ""),
+      "-o",
+      "pid=",
+    ]);
+    return stdout.split("\n").map(Number).filter(Boolean);
+  } catch {
+    return [];
+  }
+}
+
+function signalAll(pids: number[], signal: NodeJS.Signals): void {
+  for (const pid of pids) {
+    try {
+      process.kill(pid, signal);
+    } catch {
+      // already gone
+    }
+  }
+}
 
 export class SessionManager {
   private readonly sessions = new Map<string, Session>();
@@ -43,16 +74,23 @@ export class SessionManager {
   }
 
   async open(opts: OpenOptions): Promise<Session> {
-    const cwd = opts.cwd ?? this.config.workspaceRoot;
     const args = opts.args ?? [];
     const cols = opts.cols ?? DEFAULT_COLS;
     const rows = opts.rows ?? DEFAULT_ROWS;
     const userEnv = opts.env ?? {};
 
+    let cwd = opts.cwd ?? this.config.workspaceRoot;
+    try {
+      cwd = await resolveCwd(cwd, this.config.workspaceRoot);
+    } catch (err) {
+      this.logRefusal(opts, args, cwd, (err as Error).message);
+      throw err;
+    }
+
     const decision = await decide({
       command: opts.command,
       args,
-      cwd,
+      env: opts.env,
       config: this.config,
     });
     if (!decision.allowed) {
@@ -60,7 +98,8 @@ export class SessionManager {
       throw new Error(decision.reason);
     }
 
-    const cap = checkSessionCap(this.sessions.size, this.config.maxSessions);
+    const finished = this.list().filter((session) => session.hasExited);
+    const cap = checkSessionCap(this.sessions.size - finished.length, this.config.maxSessions);
     if (!cap.ok) {
       this.logRefusal(opts, args, cwd, cap.reason);
       throw new Error(cap.reason);
@@ -72,6 +111,10 @@ export class SessionManager {
       this.logRefusal(opts, args, cwd, reason);
       throw new Error(reason);
     }
+
+    // Finished sessions stay readable until their place is needed.
+    const oldest = finished[0];
+    if (this.sessions.size >= this.config.maxSessions && oldest) this.sessions.delete(oldest.id);
 
     const env = this.mergeEnv(userEnv);
 
@@ -141,8 +184,14 @@ export class SessionManager {
   async close(id: string, signal?: string): Promise<Session | undefined> {
     const session = this.sessions.get(id);
     if (!session) return undefined;
+    const others = (await processesOn(session.tty)).filter((pid) => pid !== session.pid);
     await this.killWithEscalation(session, signal);
     this.sessions.delete(id);
+    if (others.length > 0) {
+      signalAll(others, "SIGHUP");
+      await new Promise((done) => setTimeout(done, LEFTOVER_GRACE_MS));
+      signalAll(others, "SIGKILL");
+    }
     return session;
   }
 
