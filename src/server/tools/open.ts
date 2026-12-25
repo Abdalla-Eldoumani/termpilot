@@ -1,24 +1,31 @@
 import { z } from "zod";
 
 import type { Tool, ToolDeps } from "../registry.js";
-import { jsonSchemaFor, snapshotYaml, textResponse } from "./helpers.js";
+import { CommandFields, jsonSchemaFor, snapshotYaml, textResponse } from "./helpers.js";
 
 const InputSchema = z.object({
-  command: z.string(),
-  args: z.array(z.string()).optional(),
-  cwd: z.string().optional(),
-  env: z.record(z.string(), z.string()).optional(),
-  cols: z.number().int().positive().optional(),
-  rows: z.number().int().positive().optional(),
-  name: z.string().optional(),
-  prompt_regex: z.string().optional(),
+  ...CommandFields,
+  name: z
+    .string()
+    .min(1)
+    .max(64)
+    .optional()
+    .describe("Id for the session, instead of a random one"),
+  prompt_regex: z
+    .string()
+    .max(500)
+    .optional()
+    .describe(
+      "What this program's prompt looks like. The default matches rows ending in $, %, > or #",
+    ),
 });
 
 export function makeOpenTool(deps: ToolDeps): Tool {
   return {
     name: "terminal_open",
     description:
-      "Spawn a new terminal session. Use this to start an interactive program (shell, REPL, debugger) when you will send multiple inputs and observe results between them. Returns the session id and an initial snapshot.",
+      "Start a program in a new terminal on this computer. It runs as you, with your files and your network. Use this to start an interactive program (shell, REPL, debugger) when you will send multiple inputs and observe results between them. Returns the session id and an initial snapshot.",
+    annotations: { destructiveHint: true, openWorldHint: true },
     inputSchema: jsonSchemaFor(InputSchema),
     handler: async (input) => {
       const parsed = InputSchema.parse(input);
