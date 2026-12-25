@@ -1,5 +1,5 @@
-import { realpath } from "node:fs/promises";
-import { sep } from "node:path";
+import { realpath, stat } from "node:fs/promises";
+import { basename, resolve, sep } from "node:path";
 
 import type { Config } from "../config/env.js";
 import type { PolicyDecision } from "../types.js";
@@ -7,11 +7,18 @@ import type { PolicyDecision } from "../types.js";
 export interface DecideArgs {
   command: string;
   args: string[];
-  cwd: string;
+  env?: Record<string, string> | undefined;
   config: Config;
 }
 
 const PRIVILEGED_COMMANDS = new Set(["sudo", "doas", "su", "pkexec", "runuser"]);
+
+// Where a shell takes the next word as a command, so that `grep -rn reboot kernel` is just a search.
+const COMMAND_START = String.raw`(?:^|[;&|(]\s*|\s-c\s+["']?)(?:\S*/)?`;
+
+const PRIVILEGED_IN_ARGS = new RegExp(
+  `${COMMAND_START}(?:${[...PRIVILEGED_COMMANDS].join("|")})(?:\\s|$)`,
+);
 
 const IS_CASE_INSENSITIVE_FS = process.platform === "darwin" || process.platform === "win32";
 
@@ -66,7 +73,10 @@ const DANGEROUS_PATTERNS: DangerousPattern[] = [
   },
   // Power-off and reboot commands.
   {
-    regex: /\b(?:shutdown|reboot|halt|poweroff)\b/i,
+    regex: new RegExp(
+      `${COMMAND_START}(?:systemctl\\s+)?(?:shutdown|reboot|halt|poweroff)\\b`,
+      "i",
+    ),
     reason: "system power off",
   },
 ];
@@ -102,11 +112,12 @@ function commandToken(command: string): string {
   return normalizeToken(firstToken(command));
 }
 
-function isPrivilegedCommand(command: string): boolean {
+function isPrivileged(command: string, args: readonly string[]): boolean {
   // PRIVILEGED_COMMANDS are stored lowercase. On case-insensitive platforms the
   // token has already been lowercased; on case-sensitive platforms only an
   // exact lowercase first token matches the privileged binary's real name.
-  return PRIVILEGED_COMMANDS.has(commandToken(command));
+  if (PRIVILEGED_COMMANDS.has(basename(commandToken(command)))) return true;
+  return PRIVILEGED_IN_ARGS.test(joinForPatternCheck(command, args));
 }
 
 function listIncludesToken(list: readonly string[], token: string): boolean {
@@ -132,28 +143,24 @@ function trimSep(p: string): string {
   return p.endsWith(sep) ? p.slice(0, -1) : p;
 }
 
-async function isInWorkspace(cwd: string, workspaceRoot: string): Promise<boolean> {
-  let realCwd: string;
-  let realRoot: string;
-  try {
-    realCwd = await realpath(cwd);
-    realRoot = await realpath(workspaceRoot);
-  } catch {
-    return false;
-  }
-  const a = trimSep(realCwd);
-  const b = trimSep(realRoot);
-  return a === b || a.startsWith(b + sep);
+/**
+ * The real path of the folder a session may start in. Throws when there is none.
+ */
+export async function resolveCwd(cwd: string, workspaceRoot: string): Promise<string> {
+  const root = trimSep(await realpath(workspaceRoot));
+  const wanted = resolve(root, cwd);
+  const real = await realpath(wanted).catch(() => {
+    throw new Error(`cwd: no such folder: ${wanted}`);
+  });
+  if (real !== root && !real.startsWith(root + sep)) throw new Error("cwd: outside workspace");
+  if (!(await stat(real)).isDirectory()) throw new Error(`cwd: not a folder: ${wanted}`);
+  return real;
 }
 
 export async function decide(input: DecideArgs): Promise<PolicyDecision> {
-  const { command, args, cwd, config } = input;
+  const { command, args, config } = input;
 
-  if (!(await isInWorkspace(cwd, config.workspaceRoot))) {
-    return { allowed: false, reason: "cwd: outside workspace" };
-  }
-
-  if (!config.allowPrivileged && isPrivilegedCommand(command)) {
+  if (!config.allowPrivileged && isPrivileged(command, args)) {
     return { allowed: false, reason: "policy: refused (privileged command)" };
   }
 
@@ -170,7 +177,10 @@ export async function decide(input: DecideArgs): Promise<PolicyDecision> {
     }
     case "denylist": {
       const token = commandToken(command);
-      if (listIncludesToken(config.deniedCommands, token)) {
+      if (
+        listIncludesToken(config.deniedCommands, token) ||
+        listIncludesToken(config.deniedCommands, basename(token))
+      ) {
         return { allowed: false, reason: "policy: refused (in denylist)" };
       }
       const text = joinForPatternCheck(command, args);
@@ -181,9 +191,16 @@ export async function decide(input: DecideArgs): Promise<PolicyDecision> {
       return { allowed: true, reason: "policy: denylist (not in list)" };
     }
     case "allowlist": {
-      const token = commandToken(command);
-      if (!listIncludesToken(config.allowedCommands, token)) {
+      // The string that gets started has to be on the list as it is, since that's what runs.
+      if (!listIncludesToken(config.allowedCommands, command)) {
         return { allowed: false, reason: "policy: refused (not in allowlist)" };
+      }
+      // PATH decides which program a name means, and others like LD_PRELOAD can load code into it.
+      const extra = Object.keys(input.env ?? {}).find(
+        (name) => name === "PATH" || !config.envAllowlist.includes(name),
+      );
+      if (extra !== undefined) {
+        return { allowed: false, reason: `policy: refused (allowlist mode can't set ${extra})` };
       }
       return { allowed: true, reason: "policy: allowlist (in list)" };
     }
