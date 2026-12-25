@@ -10,7 +10,7 @@
 {
   "mcpServers": {
     "termpilot": {
-      "command": "termpilot",
+      "command": "termpilot-mcp",
       "env": {
         "TERMPILOT_WORKSPACE_ROOT": "/Users/you/projects/myproject",
         "TERMPILOT_POLICY": "warn",
