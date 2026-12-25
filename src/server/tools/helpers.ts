@@ -1,5 +1,4 @@
-import type { ZodType } from "zod";
-import { zodToJsonSchema } from "zod-to-json-schema";
+import { z } from "zod";
 
 import type { Config } from "../../config/env.js";
 import type { SessionManager } from "../../pty/manager.js";
@@ -7,38 +6,45 @@ import type { Session } from "../../pty/session.js";
 import { buildSnapshot, serializeSnapshotYaml } from "../../render/snapshot.js";
 import type { ToolResponse } from "../registry.js";
 
-export function jsonSchemaFor(schema: ZodType): object {
-  const out = zodToJsonSchema(schema, { target: "openApi3", $refStrategy: "none" }) as object;
-  return normalizeForDraft202012(out);
+// Kept without its "$schema" line, because some clients turn a tool down for naming a draft.
+export function jsonSchemaFor(schema: z.ZodType): object {
+  const { $schema: _, ...rest } = z.toJSONSchema(schema, { io: "input" });
+  return rest;
 }
 
-// zod-to-json-schema's openApi3 target emits draft-04 boolean exclusiveMinimum/
-// exclusiveMaximum (e.g. {minimum: 0, exclusiveMinimum: true}). Anthropic's tool
-// input_schema validator requires draft-2020-12, where exclusiveMinimum/Maximum
-// are numbers. Convert in place. Also strip any leftover $schema field.
-function normalizeForDraft202012<T>(node: T): T {
-  if (!node || typeof node !== "object") return node;
-  if (Array.isArray(node)) {
-    for (const item of node) normalizeForDraft202012(item);
-    return node;
-  }
-  const obj = node as Record<string, unknown>;
-  delete obj.$schema;
-  if (obj.exclusiveMinimum === true && typeof obj.minimum === "number") {
-    obj.exclusiveMinimum = obj.minimum;
-    delete obj.minimum;
-  } else if (obj.exclusiveMinimum === false) {
-    delete obj.exclusiveMinimum;
-  }
-  if (obj.exclusiveMaximum === true && typeof obj.maximum === "number") {
-    obj.exclusiveMaximum = obj.maximum;
-    delete obj.maximum;
-  } else if (obj.exclusiveMaximum === false) {
-    delete obj.exclusiveMaximum;
-  }
-  for (const key of Object.keys(obj)) normalizeForDraft202012(obj[key]);
-  return node;
-}
+// The same fields, with the same limits, for every tool that starts or sizes a terminal.
+const cols = z.number().int().min(1).max(500);
+const rows = z.number().int().min(1).max(200);
+
+export const SessionId = z
+  .string()
+  .describe("The session's id, from terminal_open or terminal_list");
+export const SizeFields = {
+  cols: cols.describe("Width in characters (1-500)"),
+  rows: rows.describe("Height in rows (1-200)"),
+};
+export const CommandFields = {
+  command: z.string().min(1).describe("The program only. Put its arguments in args."),
+  args: z.array(z.string()).optional().describe('Its arguments, one per item, like ["-la", "src"]'),
+  cwd: z
+    .string()
+    .optional()
+    .describe("Folder to start in, inside the workspace. Defaults to the workspace root"),
+  env: z
+    .record(z.string(), z.string())
+    .optional()
+    .describe("Environment variables to set, on top of the few that are passed on"),
+  cols: cols.optional().describe("Width in characters (1-500, default 80)"),
+  rows: rows.optional().describe("Height in rows (1-200, default 24)"),
+};
+export const MaxLines = z
+  .number()
+  .int()
+  .min(1)
+  .max(5000)
+  .optional()
+  .describe("Most rows to return. The newest ones are kept (1-5000, default 200)");
+export const TimeoutMs = z.number().int().min(1).max(3_600_000).optional();
 
 export function textResponse(text: string): ToolResponse {
   return { content: [{ type: "text", text }] };
