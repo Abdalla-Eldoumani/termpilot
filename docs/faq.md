@@ -16,9 +16,6 @@ For terminal applications (vim, htop, gdb TUI, ncurses installers), yes, `termin
 
 For actual graphical applications (a browser, a desktop app, a graphical kernel framebuffer), termpilot can't capture those because they don't draw to the terminal. For QEMU graphical-mode VMs specifically, capturing the framebuffer needs a separate tool, qemu-mcp-server doesn't expose framebuffer capture at the moment. For other graphical apps, compose with a desktop-screenshot MCP server.
 
-## Why pin to zod 3.x instead of zod 4?
-
-The MCP SDK's compatibility with zod 4 has had reported issues (description fields not propagating, internal API changes). zod 3 is what most existing MCP servers use today and it works without surprises. We'll move to zod 4 when the ecosystem has converged.
 
 ## Does the server work on Windows?
 
@@ -42,11 +39,11 @@ Not in v0.1. The transport is stdio only. v0.2 may add Streamable HTTP with auth
 
 ## Is there a way to share a session between two agents?
 
-No, not in v0.1. Each MCP client connection has its own session manager. This is intentional, it keeps the security model clean. Cross-agent shared state needs a different design than termpilot is going to ship.
+No, not in v0.1. Each MCP client connection has its own session manager. That keeps one client out of another's sessions. Cross-agent shared state needs a different design than termpilot is going to ship.
 
 ## Will termpilot eat my files?
 
-Not by itself. Spawned processes have whatever filesystem access the user running termpilot has. Workspace restriction confines where sessions start, not what processes can subsequently read or write. For real isolation, run termpilot inside a VM or container, see [security.md](security.md) for recipes.
+Not by itself. Spawned processes have whatever filesystem access the user running termpilot has. Workspace restriction confines where sessions start, not what processes can subsequently read or write. For real isolation, run termpilot inside a VM or container, see [SECURITY.md](../SECURITY.md) for recipes.
 
 ## How do I stop a runaway process?
 
@@ -62,12 +59,12 @@ Not in v0.1. The audit log records commands but not byte streams. Recording/repl
 
 ## Does termpilot use the network?
 
-No. The server itself makes no network calls. It does run commands the agent gives it, and those commands can do whatever they want, including hit the network. If you need to prevent that, run termpilot inside a network namespace or a no-network container. See [security.md](security.md).
+No. The server itself makes no network calls. It does run commands the agent gives it, and those commands can do whatever they want, including hit the network. If you need to prevent that, run termpilot inside a network namespace or a no-network container. See [SECURITY.md](../SECURITY.md).
 
 ## How do I report a security issue?
 
-Email `security@termpilot.dev` (placeholder, see [SECURITY.md](../SECURITY.md) for the real address). Don't open a public issue.
+Privately, through [GitHub](https://github.com/Abdalla-Eldoumani/termpilot/security/advisories/new). [SECURITY.md](../SECURITY.md) says what to put in it.
 
 ## Can I contribute?
 
-Yes. See [CONTRIBUTING.md](../CONTRIBUTING.md). The short version: open an issue first for non-trivial changes, run tests before submitting, match the existing voice in docs.
+Yes. Open an issue first for anything bigger than a typo, and run `npm test` before you send it. [CONTRIBUTING.md](../CONTRIBUTING.md) has the rest.
