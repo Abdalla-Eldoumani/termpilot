@@ -54,7 +54,7 @@ Three servers share the work:
 **Setup.** qemu-mcp-server installs itself the first time it starts. The other two:
 
 ```bash
-npx -y github:Abdalla-Eldoumani/termpilot --version
+npx -y termpilot-mcp --version
 git clone https://github.com/Abdalla-Eldoumani/bindiff-mcp && cd bindiff-mcp && npm install && npm run build
 ```
 
@@ -65,7 +65,7 @@ Configure all three in `claude_desktop_config.json`:
   "mcpServers": {
     "termpilot": {
       "command": "npx",
-      "args": ["-y", "github:Abdalla-Eldoumani/termpilot"],
+      "args": ["-y", "termpilot-mcp"],
       "env": {
         "TERMPILOT_WORKSPACE_ROOT": "/Users/you/projects/my-os",
         "TERMPILOT_POLICY": "warn",
@@ -74,7 +74,7 @@ Configure all three in `claude_desktop_config.json`:
     },
     "qemu": {
       "command": "npx",
-      "args": ["-y", "github:Abdalla-Eldoumani/qemu-mcp-server"],
+      "args": ["-y", "qemu-mcp-server"],
       "env": { "VM_FILES_DIR": "/Users/you/projects/my-os" }
     },
     "bindiff": {
