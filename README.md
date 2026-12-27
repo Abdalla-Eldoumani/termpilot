@@ -9,10 +9,10 @@ That's what `terminal_screenshot` gives back for the game's menu.
 ## Install
 
 ```bash
-npx -y github:Abdalla-Eldoumani/termpilot --version
+npx -y termpilot-mcp --version
 ```
 
-That builds it from this repo, which takes under a minute, and keeps it for next time. You need Node 20 or newer. On Linux, npm also has to compile [node-pty](https://github.com/microsoft/node-pty), which takes `build-essential` and `python3`. npm has an older version, called `termpilot-mcp`. The name `termpilot` there belongs to somebody else's program.
+That installs it and keeps it for next time. You need Node 20 or newer. On Linux, npm has to compile [node-pty](https://github.com/microsoft/node-pty), which takes `build-essential` and `python3`. Mind the `-mcp` in the name, because `termpilot` on npm is somebody else's program.
 
 Then add it to your MCP client. Claude Desktop and Cursor take this in their config file.
 
@@ -21,14 +21,14 @@ Then add it to your MCP client. Claude Desktop and Cursor take this in their con
   "mcpServers": {
     "termpilot": {
       "command": "npx",
-      "args": ["-y", "github:Abdalla-Eldoumani/termpilot"],
+      "args": ["-y", "termpilot-mcp"],
       "env": { "TERMPILOT_WORKSPACE_ROOT": "/path/to/your/project" }
     }
   }
 }
 ```
 
-In Claude Code it's `claude mcp add termpilot -- npx -y github:Abdalla-Eldoumani/termpilot`, and it uses the folder you're in. [Getting started](docs/getting-started.md) covers the other clients.
+In Claude Code it's `claude mcp add termpilot -- npx -y termpilot-mcp`, and it uses the folder you're in. [Getting started](docs/getting-started.md) covers the other clients.
 
 Try asking for something small first.
 
